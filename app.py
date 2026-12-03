@@ -1,3 +1,4 @@
+import re
 import time
 import streamlit as st
 from google import genai
@@ -10,13 +11,47 @@ st.set_page_config(
     layout="centered"
 )
 
+
+def clean_text_for_txt(text: str) -> str:
+    """Clean Markdown syntax and replace rupee symbol with Rs. for clean .txt export."""
+    cleaned = text.replace("₹", "Rs. ")
+    cleaned = re.sub(r"^#{1,6}\s*", "", cleaned, flags=re.MULTILINE)
+    cleaned = cleaned.replace("**", "").replace("__", "")
+    cleaned = re.sub(r"`([^`]+)`", r"\1", cleaned)
+    return cleaned.strip()
+
+
+def get_status_label(report_text: str, check_type: str, lang: str) -> str:
+    """Derive a clean status label from report keywords."""
+    lower = report_text.lower()
+    if check_type == "gstin":
+        if "invalid" in lower or "not valid" in lower or "missing" in lower:
+            return "Verify / Missing" if lang == "English" else "जाँच / विवरण आवश्यक"
+        return "Format Checked" if lang == "English" else "संरचना जाँची गई"
+    if check_type == "math":
+        if "mismatch" in lower or "incorrect" in lower or "error" in lower:
+            return "Check Math" if lang == "English" else "गणना जाँचें"
+        return "Reviewed" if lang == "English" else "समीक्षा पूर्ण"
+    return "45-Day / Udyam" if lang == "English" else "45-दिन / उद्यम नियम"
+
+
 st.title("🛡️ LocalVendor & MSME Compliance Auditor")
-st.caption("Free Basic Check — GSTIN format, invoice basics, aur MSME compliance guidance ke liye.")
+st.caption("GSTIN format, invoice basics, aur MSME compliance guidance — Free & Pro Ready.")
 
 st.warning(
     "⚠️ **Disclaimer:** Yeh AI tool sirf initial guidance aur compliance awareness ke liye hai. "
     "Yeh koi legal, tax, ya Chartered Accountant (CA) ki official salah nahi hai. Final filing ya tax decision se pehle apne CA ya tax advisor se confirm karein."
 )
+
+with st.expander("ℹ️ How It Works & Client Usage Note"):
+    st.markdown(
+        """
+        * **Step 1:** Apni Gemini API key enter karein, enterprise category aur report language (`Hindi` ya `English`) chunein.
+        * **Step 2:** GSTIN/bill text paste karein ya Invoice (`PDF`, `PNG`, `JPG`) upload karein.
+        * **Step 3:** Audit report, quick compliance snapshot, action checklist dekhein, aur clean `.txt` file download karein.
+        * **Note:** Free tier API keys par daily/minute quota ya temporary high demand (`503`) aa sakti hai. Aise me 15–20 seconds baad dubara try karein.
+        """
+    )
 
 api_key = st.text_input("Apni Gemini API Key enter karein:", type="password")
 
@@ -143,18 +178,59 @@ if api_key:
                         st.error("❌ Audit generate nahi ho paya. Kripya apni API key aur input check karke dubara try karein.")
                     st.stop()
 
+                st.subheader("📌 Quick Compliance Snapshot")
+                col1, col2, col3 = st.columns(3)
+                with col1:
+                    st.metric(
+                        label="GSTIN Check" if report_lang == "English" else "GSTIN जाँच",
+                        value=get_status_label(report_text, "gstin", report_lang)
+                    )
+                with col2:
+                    st.metric(
+                        label="Invoice & Tax" if report_lang == "English" else "इनवॉइस व टैक्स",
+                        value=get_status_label(report_text, "math", report_lang)
+                    )
+                with col3:
+                    st.metric(
+                        label="MSME Rule" if report_lang == "English" else "MSME नियम",
+                        value=get_status_label(report_text, "msme", report_lang)
+                    )
+
                 st.subheader("📊 Basic Audit Report")
                 st.markdown(report_text)
 
+                st.subheader("✅ Action Checklist" if report_lang == "English" else "✅ कार्य चेकलिस्ट")
+                if report_lang == "English":
+                    st.checkbox("Verify GSTIN active status & filing on official GST portal", key="chk_gst")
+                    st.checkbox("Match invoice in GSTR-2B before claiming Input Tax Credit (ITC)", key="chk_itc")
+                    st.checkbox("Track payment due date / 45-day MSME & Section 43B(h) timeline", key="chk_msme")
+                    st.checkbox("Save invoice & Udyam details in digital/CA records", key="chk_rec")
+                else:
+                    st.checkbox("आधिकारिक GST पोर्टल पर GSTIN की सक्रिय स्थिति और फाइलिंग जाँचें", key="chk_gst")
+                    st.checkbox("Input Tax Credit (ITC) लेने से पहले इनवॉइस को GSTR-2B से मिलाएँ", key="chk_itc")
+                    st.checkbox("भुगतान की अंतिम तिथि / 45-दिन MSME व Section 43B(h) समय-सीमा नोट करें", key="chk_msme")
+                    st.checkbox("इनवॉइस और उद्यम विवरण को डिजिटल या CA रिकॉर्ड में सुरक्षित रखें", key="chk_rec")
+
+                clean_txt_report = (
+                    f"LocalVendor & MSME Compliance Audit Report\n"
+                    f"Enterprise Category: {vendor_type}\n"
+                    f"Report Language: {report_lang}\n"
+                    f"{'=' * 45}\n\n"
+                    f"{clean_text_for_txt(report_text)}\n"
+                )
+
                 st.download_button(
                     label="📥 Download Audit Report (.txt)",
-                    data=report_text,
+                    data=clean_txt_report,
                     file_name="gst_msme_audit_report.txt",
                     mime="text/plain"
                 )
 
                 st.divider()
-                st.info("💎 **Aage ke liye Pro Idea:** Bulk invoice check, detailed checklist export, aur vendor summary reports isme aage add kiye ja sakte hain.")
+                st.info(
+                    "💎 **Pro / Paid Readiness:** Aage ke liye multi-invoice summary, vendor payment due-date tracker, "
+                    "aur CA-ready structured exports isme Pro features ke roop me jode ja sakte hain."
+                )
         else:
             st.warning("Kripya audit ke liye text enter karein ya file upload karein.")
 else:
