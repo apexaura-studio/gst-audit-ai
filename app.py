@@ -1,3 +1,4 @@
+from datetime import date, timedelta
 import re
 import time
 import streamlit as st
@@ -22,17 +23,17 @@ def clean_text_for_txt(text: str) -> str:
 
 
 def get_status_label(report_text: str, check_type: str, lang: str) -> str:
-    """Derive a clean status label from report keywords."""
+    """Derive a concise mobile-friendly status label from report keywords."""
     lower = report_text.lower()
     if check_type == "gstin":
         if "invalid" in lower or "not valid" in lower or "missing" in lower:
-            return "Verify / Missing" if lang == "English" else "जाँच / विवरण आवश्यक"
-        return "Format Checked" if lang == "English" else "संरचना जाँची गई"
+            return "Check GSTIN" if lang == "English" else "GSTIN जाँचें"
+        return "Valid Format" if lang == "English" else "जाँचा गया"
     if check_type == "math":
         if "mismatch" in lower or "incorrect" in lower or "error" in lower:
             return "Check Math" if lang == "English" else "गणना जाँचें"
-        return "Reviewed" if lang == "English" else "समीक्षा पूर्ण"
-    return "45-Day / Udyam" if lang == "English" else "45-दिन / उद्यम नियम"
+        return "Verified" if lang == "English" else "समीक्षा पूर्ण"
+    return "45-Day Rule" if lang == "English" else "45-दिन नियम"
 
 
 st.title("🛡️ LocalVendor & MSME Compliance Auditor")
@@ -178,60 +179,88 @@ if api_key:
                         st.error("❌ Audit generate nahi ho paya. Kripya apni API key aur input check karke dubara try karein.")
                     st.stop()
 
-                st.subheader("📌 Quick Compliance Snapshot")
-                col1, col2, col3 = st.columns(3)
-                with col1:
-                    st.metric(
-                        label="GSTIN Check" if report_lang == "English" else "GSTIN जाँच",
-                        value=get_status_label(report_text, "gstin", report_lang)
-                    )
-                with col2:
-                    st.metric(
-                        label="Invoice & Tax" if report_lang == "English" else "इनवॉइस व टैक्स",
-                        value=get_status_label(report_text, "math", report_lang)
-                    )
-                with col3:
-                    st.metric(
-                        label="MSME Rule" if report_lang == "English" else "MSME नियम",
-                        value=get_status_label(report_text, "msme", report_lang)
-                    )
-
-                st.subheader("📊 Basic Audit Report")
-                st.markdown(report_text)
-
-                st.subheader("✅ Action Checklist" if report_lang == "English" else "✅ कार्य चेकलिस्ट")
-                if report_lang == "English":
-                    st.checkbox("Verify GSTIN active status & filing on official GST portal", key="chk_gst")
-                    st.checkbox("Match invoice in GSTR-2B before claiming Input Tax Credit (ITC)", key="chk_itc")
-                    st.checkbox("Track payment due date / 45-day MSME & Section 43B(h) timeline", key="chk_msme")
-                    st.checkbox("Save invoice & Udyam details in digital/CA records", key="chk_rec")
-                else:
-                    st.checkbox("आधिकारिक GST पोर्टल पर GSTIN की सक्रिय स्थिति और फाइलिंग जाँचें", key="chk_gst")
-                    st.checkbox("Input Tax Credit (ITC) लेने से पहले इनवॉइस को GSTR-2B से मिलाएँ", key="chk_itc")
-                    st.checkbox("भुगतान की अंतिम तिथि / 45-दिन MSME व Section 43B(h) समय-सीमा नोट करें", key="chk_msme")
-                    st.checkbox("इनवॉइस और उद्यम विवरण को डिजिटल या CA रिकॉर्ड में सुरक्षित रखें", key="chk_rec")
-
-                clean_txt_report = (
-                    f"LocalVendor & MSME Compliance Audit Report\n"
-                    f"Enterprise Category: {vendor_type}\n"
-                    f"Report Language: {report_lang}\n"
-                    f"{'=' * 45}\n\n"
-                    f"{clean_text_for_txt(report_text)}\n"
-                )
-
-                st.download_button(
-                    label="📥 Download Audit Report (.txt)",
-                    data=clean_txt_report,
-                    file_name="gst_msme_audit_report.txt",
-                    mime="text/plain"
-                )
-
-                st.divider()
-                st.info(
-                    "💎 **Pro / Paid Readiness:** Aage ke liye multi-invoice summary, vendor payment due-date tracker, "
-                    "aur CA-ready structured exports isme Pro features ke roop me jode ja sakte hain."
-                )
+                st.session_state["last_report_text"] = report_text
+                st.session_state["last_vendor_type"] = vendor_type
+                st.session_state["last_report_lang"] = report_lang
         else:
             st.warning("Kripya audit ke liye text enter karein ya file upload karein.")
 else:
     st.info("💡 Aage badhne ke liye upar apni Gemini API key daalein.")
+
+if st.session_state.get("last_report_text"):
+    report_text = st.session_state["last_report_text"]
+    active_vendor = st.session_state.get("last_vendor_type", "Micro Enterprise (MSME)")
+    active_lang = st.session_state.get("last_report_lang", "Hindi")
+
+    st.subheader("📌 Quick Compliance Snapshot")
+    col1, col2, col3 = st.columns(3)
+    with col1:
+        st.metric(
+            label="GSTIN Check" if active_lang == "English" else "GSTIN जाँच",
+            value=get_status_label(report_text, "gstin", active_lang)
+        )
+    with col2:
+        st.metric(
+            label="Invoice & Tax" if active_lang == "English" else "इनवॉइस व टैक्स",
+            value=get_status_label(report_text, "math", active_lang)
+        )
+    with col3:
+        st.metric(
+            label="MSME Rule" if active_lang == "English" else "MSME नियम",
+            value=get_status_label(report_text, "msme", active_lang)
+        )
+
+    st.subheader("📊 Basic Audit Report")
+    st.markdown(report_text)
+
+    st.subheader("✅ Action Checklist" if active_lang == "English" else "✅ कार्य चेकलिस्ट")
+    if active_lang == "English":
+        st.checkbox("Verify GSTIN active status & filing on official GST portal", key="chk_gst")
+        st.checkbox("Match invoice in GSTR-2B before claiming Input Tax Credit (ITC)", key="chk_itc")
+        st.checkbox("Track payment due date / 45-day MSME & Section 43B(h) timeline", key="chk_msme")
+        st.checkbox("Save invoice & Udyam details in digital/CA records", key="chk_rec")
+    else:
+        st.checkbox("आधिकारिक GST पोर्टल पर GSTIN की सक्रिय स्थिति और फाइलिंग जाँचें", key="chk_gst")
+        st.checkbox("Input Tax Credit (ITC) लेने से पहले इनवॉइस को GSTR-2B से मिलाएँ", key="chk_itc")
+        st.checkbox("भुगतान की अंतिम तिथि / 45-दिन MSME व Section 43B(h) समय-सीमा नोट करें", key="chk_msme")
+        st.checkbox("इनवॉइस और उद्यम विवरण को डिजिटल या CA रिकॉर्ड में सुरक्षित रखें", key="chk_rec")
+
+    clean_txt_report = (
+        f"LocalVendor & MSME Compliance Audit Report\n"
+        f"Enterprise Category: {active_vendor}\n"
+        f"Report Language: {active_lang}\n"
+        f"{'=' * 45}\n\n"
+        f"{clean_text_for_txt(report_text)}\n"
+    )
+
+    st.download_button(
+        label="📥 Download Audit Report (.txt)",
+        data=clean_txt_report,
+        file_name="gst_msme_audit_report.txt",
+        mime="text/plain"
+    )
+
+st.divider()
+with st.expander("💎 Pro / Paid Features Preview & 45-Day Due Date Helper"):
+    st.markdown(
+        """
+        **Upcoming Pro Features:**
+        * **Multi-Invoice / Batch Summary:** Ek saath multiple bills/invoices ka consolidated compliance view.
+        * **Vendor & ITC Tracker:** Supplier-wise GSTR-2B / payment status notes.
+        * **CA-Ready Export:** Clean structured summary for accountants & tax filing.
+        """
+    )
+
+    st.markdown("**🗓️ 45-Day MSME / Section 43B(h) Due Date Helper**")
+    inv_date = st.date_input("Invoice Date chunein:", value=date.today())
+    due_45 = inv_date + timedelta(days=45)
+    today_val = date.today()
+    days_left = (due_45 - today_val).days
+
+    st.write(f"**45-Day Deadline:** {due_45.strftime('%d-%m-%Y')}")
+    if days_left > 0:
+        st.caption(f"Aaj se {days_left} din baaki hain (45-day window ke andar).")
+    elif days_left == 0:
+        st.caption("Aaj 45-day deadline ka aakhiri din hai.")
+    else:
+        st.caption(f"45-day window {abs(days_left)} din pehle nikal chuki hai — apne CA se Section 43B(h) impact confirm karein.")
