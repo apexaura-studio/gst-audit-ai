@@ -1,6 +1,8 @@
 from datetime import date, timedelta
+import os
 import re
 import time
+from fpdf import FPDF
 import streamlit as st
 from google import genai
 from PIL import Image
@@ -13,13 +15,59 @@ st.set_page_config(
 )
 
 
-def clean_text_for_txt(text: str) -> str:
-    """Clean Markdown syntax and replace rupee symbol with Rs. for clean .txt export."""
+def clean_text_for_export(text: str) -> str:
+    """Clean Markdown syntax and replace rupee symbol with Rs. for clean .txt/.pdf export."""
     cleaned = text.replace("₹", "Rs. ")
     cleaned = re.sub(r"^#{1,6}\s*", "", cleaned, flags=re.MULTILINE)
     cleaned = cleaned.replace("**", "").replace("__", "")
     cleaned = re.sub(r"`([^`]+)`", r"\1", cleaned)
     return cleaned.strip()
+
+
+def generate_pdf_bytes(report_body: str, vendor_category: str, lang: str) -> bytes:
+    """Generate a clean PDF report supporting English and Unicode/Devanagari fallback."""
+    pdf = FPDF()
+    pdf.set_auto_page_break(auto=True, margin=15)
+    pdf.add_page()
+
+    unicode_fonts = [
+        "/usr/share/fonts/truetype/noto/NotoSansDevanagari-Regular.ttf",
+        "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+    ]
+    font_family = "Helvetica"
+    is_unicode = False
+
+    for f_path in unicode_fonts:
+        if os.path.exists(f_path):
+            try:
+                pdf.add_font("CustomUnicode", "", f_path)
+                font_family = "CustomUnicode"
+                is_unicode = True
+                break
+            except Exception:
+                continue
+
+    clean_body = clean_text_for_export(report_body)
+    if not is_unicode:
+        clean_body = clean_body.encode("latin-1", errors="replace").decode("latin-1")
+
+    pdf.set_font(font_family, size=14)
+    pdf.multi_cell(0, 8, "LocalVendor & MSME Compliance Audit Report")
+    pdf.ln(2)
+
+    pdf.set_font(font_family, size=10)
+    pdf.multi_cell(0, 6, f"Enterprise Category: {vendor_category} | Language: {lang}")
+    pdf.ln(3)
+
+    pdf.set_font(font_family, size=10)
+    for line in clean_body.splitlines():
+        if line.strip():
+            pdf.multi_cell(0, 6, line)
+        else:
+            pdf.ln(3)
+
+    return bytes(pdf.output())
 
 
 def get_status_label(report_text: str, check_type: str, lang: str) -> str:
@@ -49,7 +97,7 @@ with st.expander("ℹ️ How It Works & Client Usage Note"):
         """
         * **Step 1:** Apni Gemini API key enter karein, enterprise category aur report language (`Hindi` ya `English`) chunein.
         * **Step 2:** GSTIN/bill text paste karein ya Invoice (`PDF`, `PNG`, `JPG`) upload karein.
-        * **Step 3:** Audit report, quick compliance snapshot, action checklist dekhein, aur clean `.txt` file download karein.
+        * **Step 3:** Audit report, quick compliance snapshot, action checklist dekhein, aur `.pdf` ya `.txt` file download karein.
         * **Note:** Free tier API keys par daily/minute quota ya temporary high demand (`503`) aa sakti hai. Aise me 15–20 seconds baad dubara try karein.
         """
     )
@@ -225,20 +273,30 @@ if st.session_state.get("last_report_text"):
         st.checkbox("भुगतान की अंतिम तिथि / 45-दिन MSME व Section 43B(h) समय-सीमा नोट करें", key="chk_msme")
         st.checkbox("इनवॉइस और उद्यम विवरण को डिजिटल या CA रिकॉर्ड में सुरक्षित रखें", key="chk_rec")
 
+    pdf_bytes = generate_pdf_bytes(report_text, active_vendor, active_lang)
     clean_txt_report = (
         f"LocalVendor & MSME Compliance Audit Report\n"
         f"Enterprise Category: {active_vendor}\n"
         f"Report Language: {active_lang}\n"
         f"{'=' * 45}\n\n"
-        f"{clean_text_for_txt(report_text)}\n"
+        f"{clean_text_for_export(report_text)}\n"
     )
 
-    st.download_button(
-        label="📥 Download Audit Report (.txt)",
-        data=clean_txt_report,
-        file_name="gst_msme_audit_report.txt",
-        mime="text/plain"
-    )
+    dl_col1, dl_col2 = st.columns(2)
+    with dl_col1:
+        st.download_button(
+            label="📄 Download PDF Report",
+            data=pdf_bytes,
+            file_name="gst_msme_audit_report.pdf",
+            mime="application/pdf"
+        )
+    with dl_col2:
+        st.download_button(
+            label="📥 Download TXT Report",
+            data=clean_txt_report,
+            file_name="gst_msme_audit_report.txt",
+            mime="text/plain"
+        )
 
 st.divider()
 with st.expander("💎 Pro / Paid Features Preview & 45-Day Due Date Helper"):
